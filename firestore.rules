@@ -1,0 +1,111 @@
+rules_version = '2';
+// Permisos del negocio. Se aplican en la base de datos: cambiar la página no los salta.
+// Administra: todo lo de abajo. Vende: leer, y agregar ventas, abonos y clientes.
+// Nadie borra registros; ventas y abonos solo se anulan.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function yo() { return get(/databases/$(db)/documents/miembros/$(request.auth.uid)).data; }
+    function esMiembro() { return request.auth != null && exists(/databases/$(db)/documents/miembros/$(request.auth.uid)) && yo().activo == true; }
+    function esAdmin() { return esMiembro() && yo().admin == true; }
+
+    function nuevo() { return request.resource.data; }
+    function cambia(campos) { return nuevo().diff(resource.data).affectedKeys().hasOnly(campos.concat(['modificado'])); }
+    function texto(x, max) { return x is string && x.size() <= max; }
+    function nombre(x) { return texto(x, 120) && x.size() > 0; }
+    function monto(x) { return x is int && x >= 0 && x <= 1000000000; }
+    function iso(x) { return x is string && x.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,12}Z$'); }
+    // Quién y cuándo lo pone la cuenta que entró y el reloj del servidor, no la página.
+    function firmado(id) {
+      return nuevo().id == id && nuevo().modificado == request.time && nuevo().creado == request.time;
+    }
+    function porMi() { return nuevo().personaId == request.auth.uid && nuevo().persona == yo().nombre && iso(nuevo().fecha); }
+    function soloAnula() {
+      return cambia(['anulada', 'anuladaPor']) && nuevo().modificado == request.time
+        && resource.data.anulada == null && iso(nuevo().anulada) && nuevo().anuladaPor == yo().nombre;
+    }
+    // Las reglas no tienen ciclos y admiten un máximo de operaciones: se suma producto por producto hasta 10.
+    // Un producto mal formado, con cantidad negativa o con decimales, hace que el total no calce y se rechaza.
+    function sub(l, n) {
+      return l.size() <= n ? 0
+        : l[n].cantidad > 0 && l[n].precio >= 0 && l[n].nombre is string && l[n].productoId is string ? l[n].cantidad * l[n].precio : 0.5;
+    }
+    function suma(l) {
+      return sub(l, 0) + sub(l, 1) + sub(l, 2) + sub(l, 3) + sub(l, 4) + sub(l, 5) + sub(l, 6) + sub(l, 7)
+        + sub(l, 8) + sub(l, 9);
+    }
+    function itemsBien() { let t = suma(nuevo().items); return t is int && t == nuevo().total; }
+    function hayCliente(id) { return existsAfter(/databases/$(db)/documents/clientes/$(id)); }
+
+    // Solo dice si ya hay una persona que administra. Se crea una vez y no cambia.
+    match /config/estado {
+      allow get: if true;
+      allow create: if request.auth != null && nuevo().keys().hasOnly(['iniciado']) && nuevo().iniciado == true
+        && getAfter(/databases/$(db)/documents/miembros/$(request.auth.uid)).data.admin == true;
+    }
+
+    match /miembros/{uid} {
+      function forma() {
+        return nuevo().keys().hasOnly(['id', 'nombre', 'admin', 'activo', 'creado', 'modificado'])
+          && nombre(nuevo().nombre) && nuevo().admin is bool && nuevo().activo is bool && nuevo().modificado == request.time;
+      }
+      allow get: if request.auth != null && (request.auth.uid == uid || esMiembro());
+      allow list: if esMiembro();
+      // La primera cuenta queda como administradora; después solo ella agrega personas.
+      allow create: if forma() && firmado(uid) && (esAdmin() || (
+        request.auth != null && request.auth.uid == uid && nuevo().admin == true && nuevo().activo == true
+        && !exists(/databases/$(db)/documents/config/estado) && existsAfter(/databases/$(db)/documents/config/estado)));
+      // Quien administra no puede quitarse a sí misma el acceso: siempre queda una.
+      allow update: if esAdmin() && forma() && cambia(['nombre', 'admin', 'activo'])
+        && (uid != request.auth.uid || (nuevo().admin == true && nuevo().activo == true));
+    }
+
+    match /productos/{id} {
+      function forma() {
+        return nuevo().keys().hasOnly(['id', 'nombre', 'categoria', 'precio', 'archivado', 'creado', 'modificado'])
+          && nombre(nuevo().nombre) && texto(nuevo().categoria, 60) && monto(nuevo().precio) && nuevo().archivado is bool;
+      }
+      allow read: if esMiembro();
+      allow create: if esAdmin() && forma() && firmado(id);
+      allow update: if esAdmin() && forma() && cambia(['nombre', 'categoria', 'precio', 'archivado']) && nuevo().modificado == request.time;
+    }
+
+    match /clientes/{id} {
+      function forma() {
+        return nuevo().keys().hasOnly(['id', 'nombre', 'telefono', 'nota', 'creado', 'modificado'])
+          && nombre(nuevo().nombre) && texto(nuevo().telefono, 30) && texto(nuevo().nota, 500);
+      }
+      allow read: if esMiembro();
+      allow create: if esMiembro() && forma() && firmado(id);
+      allow update: if esAdmin() && forma() && cambia(['nombre', 'telefono', 'nota']) && nuevo().modificado == request.time;
+    }
+
+    match /movimientos/{id} {
+      allow read: if esMiembro();
+      allow create: if esAdmin() && firmado(id) && porMi()
+        && nuevo().keys().hasOnly(['id', 'productoId', 'cantidad', 'motivo', 'fecha', 'persona', 'personaId', 'creado', 'modificado'])
+        && nuevo().cantidad is int && nuevo().cantidad != 0 && texto(nuevo().motivo, 40)
+        && existsAfter(/databases/$(db)/documents/productos/$(nuevo().productoId));
+    }
+
+    match /ventas/{id} {
+      allow read: if esMiembro();
+      allow create: if esMiembro() && firmado(id) && porMi() && nuevo().anulada == null
+        && nuevo().keys().hasOnly(['id', 'fecha', 'persona', 'personaId', 'canal', 'clienteId', 'items', 'total', 'pagado', 'credito', 'medio', 'vence', 'anulada', 'creado', 'modificado'])
+        && nuevo().canal in ['Casa', 'WhatsApp']
+        && nuevo().items is list && nuevo().items.size() > 0 && nuevo().items.size() <= 10 && itemsBien()
+        && monto(nuevo().total) && monto(nuevo().pagado) && monto(nuevo().credito) && nuevo().total == nuevo().pagado + nuevo().credito
+        && (nuevo().pagado == 0 ? nuevo().medio in ['Efectivo', 'Transferencia', null] : nuevo().medio in ['Efectivo', 'Transferencia'])
+        && (nuevo().clienteId == null || hayCliente(nuevo().clienteId))
+        && (nuevo().credito == 0 || (nuevo().clienteId != null && nuevo().vence is string && nuevo().vence.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+      allow update: if esAdmin() && soloAnula();
+    }
+
+    match /abonos/{id} {
+      allow read: if esMiembro();
+      allow create: if esMiembro() && firmado(id) && porMi() && nuevo().anulada == null
+        && nuevo().keys().hasOnly(['id', 'clienteId', 'monto', 'medio', 'fecha', 'persona', 'personaId', 'anulada', 'creado', 'modificado'])
+        && monto(nuevo().monto) && nuevo().monto > 0 && nuevo().medio in ['Efectivo', 'Transferencia'] && hayCliente(nuevo().clienteId);
+      allow update: if esAdmin() && soloAnula();
+    }
+  }
+}

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Inventario y ventas</title>
+<meta name="claude:search" content="Aplicación de inventario, ventas y crédito para un negocio pequeño que vende productos variados. Se registran ventas, stock, deudas y abonos, y se descarga todo en Excel. Pantallas blancas con azul, sobrias y fáciles de leer. Punto de venta, cuaderno de fiados, control de stock.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+<!-- Se ve solo si faltan los demás archivos; css/estilo.css lo oculta. -->
+<div id="faltan" style="font:20px/1.5 Arial,sans-serif;max-width:620px;margin:40px auto;padding:0 16px">
+  <h1>Falta extraer los archivos</h1>
+  <p>Abriste la página desde dentro del ZIP. Cierra esta pestaña, haz clic derecho en el archivo ZIP, elige <b>Extraer todo</b> y abre <b>index.html</b> en la carpeta nueva.</p>
+</div>
+<section id="ingreso" class="ingreso" hidden></section>
+<header hidden>
+  <h1>Inventario y ventas</h1>
+  <div id="cuenta" class="atiende" hidden><span id="cuenta-nombre"></span><button type="button" data-a="salir">Salir</button></div>
+  <label id="atiende" class="atiende">Atiende <select id="persona"></select></label>
+  <nav id="nav" aria-label="Secciones">
+    <a href="#vender">Vender</a><a href="#productos">Productos</a><a href="#creditos">Créditos</a><a href="#ventas">Ventas</a><a href="#datos" data-admin>Datos</a>
+  </nav>
+</header>
+<aside id="avisos" aria-label="Avisos"></aside>
+<main hidden>
+  <section id="s-vender" class="vender">
+    <div class="vitrina">
+      <h2>¿Qué se vendió?</h2>
+      <input id="buscar" type="search" placeholder="Buscar producto" aria-label="Buscar producto" autocomplete="off">
+      <div id="tarjetas" class="tarjetas"></div>
+    </div>
+    <form id="caja" class="caja" autocomplete="off">
+      <h2>Venta actual</h2>
+      <div id="lineas"></div>
+      <div id="detalle">
+        <fieldset class="opciones"><legend>Dónde</legend><div id="canales"></div></fieldset>
+        <fieldset class="opciones"><legend>Pago</legend><div>
+          <label><input type="radio" name="pago" id="pago-todo" value="todo"><span>Paga todo</span></label>
+          <label><input type="radio" name="pago" id="pago-credito" value="credito"><span>A crédito</span></label></div></fieldset>
+        <label class="campo"><span id="rotulo-cliente">Cliente (opcional)</span><select id="cliente"></select></label>
+        <div id="solo-credito" class="par">
+          <label class="campo">Paga ahora<input id="paga" inputmode="numeric" placeholder="$0"></label>
+          <label class="campo">Fecha límite<input id="vence" type="date"></label>
+        </div>
+        <fieldset class="opciones" id="zona-medio"><legend>Medio de pago</legend><div id="medios"></div></fieldset>
+        <label class="campo">Fecha de la venta (déjala vacía si es hoy)<input id="fecha-venta" type="date"></label>
+        <p id="error-venta" class="error" role="alert"></p>
+        <div class="cobro"><p>Total <b id="total"></b><small id="queda"></small></p>
+        <button class="principal" id="registrar">Registrar venta</button></div>
+      </div>
+    </form>
+    <button id="ir-caja" class="principal ir-caja" type="button" data-a="irCaja" hidden></button>
+  </section>
+
+  <section id="s-productos" hidden>
+    <div class="cabeza"><h2>Productos</h2><div class="acciones">
+      <button type="button" data-a="lista">Lista para WhatsApp</button><button type="button" class="principal" data-a="producto" data-admin>Agregar producto</button></div></div>
+    <div id="ayuda-p" class="ayuda"></div>
+    <div class="filtros"><input id="buscar-p" type="search" placeholder="Buscar por nombre o categoría" aria-label="Buscar por nombre o categoría" autocomplete="off">
+      <select id="filtro-p" aria-label="Mostrar"><option value="activos">Todos los activos</option><option value="con">Con stock</option><option value="sin">Sin stock</option><option value="archivados">Archivados</option></select></div>
+    <div id="t-productos"></div>
+  </section>
+
+  <section id="s-creditos" hidden>
+    <div class="cabeza"><h2>Créditos</h2><div class="acciones">
+      <button type="button" class="principal" data-a="clienteNuevo">Agregar cliente</button></div></div>
+    <div id="cifras-c" class="cifras"></div>
+    <div id="l-clientes"></div>
+  </section>
+
+  <section id="s-ventas" hidden>
+    <div class="cabeza"><h2>Ventas</h2>
+      <select id="periodo" aria-label="Período"><option value="hoy">Hoy</option><option value="semana">Últimos 7 días</option><option value="mes">Este mes</option><option value="todo">Todo</option></select></div>
+    <div id="cifras-v" class="cifras"></div>
+    <div id="t-ventas"></div>
+  </section>
+
+  <section id="s-datos" hidden>
+    <h2>Datos</h2>
+    <div class="bloques">
+      <div><h3>Excel</h3><p>Descarga resumen, productos, ventas, deudas, abonos y movimientos de stock, cada uno en su hoja.</p><button type="button" class="principal" data-a="excel">Descargar Excel</button></div>
+      <div><h3>Respaldo</h3><p data-local>El respaldo permite recuperar todo en este u otro equipo. El Excel no sirve para eso.</p><p data-enlinea>Guarda una copia de vez en cuando: el plan gratis de Firebase no hace respaldos automáticos.</p><div class="acciones"><button type="button" data-a="respaldar">Descargar respaldo</button><button type="button" data-a="elegirRespaldo" data-local>Recuperar respaldo</button></div><input id="archivo" type="file" accept=".json,application/json" hidden></div>
+      <div><h3>Personas</h3><p>Quien administra maneja productos y stock, corrige y anula. El resto anota ventas y abonos.<span data-local> En esta versión no hay contraseña: es solo una muestra de cómo se verá.</span></p><div id="personas"></div><button type="button" data-a="persona">Agregar persona</button></div>
+      <div data-local><h3>Empezar de cero</h3><p>Borra productos, clientes, ventas y abonos de este equipo. Las personas se conservan.</p><button type="button" class="peligro" data-a="vaciar">Borrar todo</button></div>
+    </div>
+  </section>
+</main>
+<div id="nota" role="status" hidden></div>
+<dialog id="dlg" aria-labelledby="dlg-t"><form id="dlg-f" autocomplete="off"></form></dialog>
+<script src="js/negocio.js"></script>
+<script src="js/configuracion.js"></script>
+<script src="js/datos.js"></script>
+<script src="js/datos-en-linea.js"></script>
+<script src="js/ingreso.js"></script>
+<script src="js/ejemplo.js"></script>
+<script src="js/excel.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
